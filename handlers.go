@@ -3786,10 +3786,7 @@ func (s *server) updateUserBlocklist(action events.BlocklistChangeAction) http.H
 
 		blockedJIDs := make([]string, 0)
 		if blocklist != nil {
-			blockedJIDs = make([]string, 0, len(blocklist.JIDs))
-			for _, blockedJID := range blocklist.JIDs {
-				blockedJIDs = append(blockedJIDs, blockedJID.String())
-			}
+			blockedJIDs = blocklistJIDStrings(blocklist)
 		}
 
 		details := "User blocked"
@@ -3833,7 +3830,7 @@ func updateBlocklistWithResolvedJID(ctx context.Context, client *whatsmeow.Clien
 		return jid, nil, err
 	}
 
-	blocklist, err := client.UpdateBlocklist(ctx, blocklistJID, action)
+	blocklist, err := client.UpdateBlocklist(ctx, blocklistJID, action, "")
 	return blocklistJID, blocklist, err
 }
 
@@ -3875,6 +3872,20 @@ func (s *server) UnblockUser() http.HandlerFunc {
 	return s.updateUserBlocklist(events.BlocklistChangeActionUnblock)
 }
 
+// blocklistJIDStrings lists the blocked users as strings, preferring the
+// phone-number JID and falling back to the LID when no PN is known.
+func blocklistJIDStrings(blocklist *types.Blocklist) []string {
+	jids := make([]string, 0, len(blocklist.Items))
+	for _, item := range blocklist.Items {
+		if !item.PN.IsEmpty() {
+			jids = append(jids, item.PN.String())
+		} else {
+			jids = append(jids, item.LID.String())
+		}
+	}
+	return jids
+}
+
 // formatBlocklist converts a whatsmeow blocklist into the JSON-friendly shape
 // returned by the blocklist endpoints: the blocked JIDs as strings plus the
 // dhash. A nil blocklist yields an empty list (never null) and an empty dhash.
@@ -3882,10 +3893,7 @@ func formatBlocklist(blocklist *types.Blocklist) map[string]interface{} {
 	jids := []string{}
 	dhash := ""
 	if blocklist != nil {
-		jids = make([]string, len(blocklist.JIDs))
-		for i, blockedJID := range blocklist.JIDs {
-			jids[i] = blockedJID.String()
-		}
+		jids = blocklistJIDStrings(blocklist)
 		dhash = blocklist.DHash
 	}
 	return map[string]interface{}{
@@ -3907,7 +3915,7 @@ func (s *server) GetBlocklist() http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 
-		blocklist, err := client.GetBlocklist(ctx)
+		blocklist, err := client.GetBlocklist(ctx, "")
 		if err != nil {
 			s.Respond(w, r, http.StatusInternalServerError, fmt.Errorf("failed to get blocklist: %w", err))
 			return
